@@ -132,8 +132,22 @@ def test_build_tool_lock_digest_only_tool() -> None:
 # ---------------------------------------------------------------- update check
 
 
+def _full_release(repo: str, tag: str, days_old: int, drop: str | None = None) -> Release:
+    """A release of the tool living at `repo`, shipping every asset its spec lists (minus `drop`)."""
+    spec = next(s for s in TOOL_SPECS.values() if s.repo == repo)
+    names = [t.format(version=tag.lstrip("v")) for t in spec.assets.values()]
+    if spec.checksums:
+        names.append(spec.checksums.format(version=tag.lstrip("v")))
+    assets = {n: {"url": f"https://example.invalid/{n}", "size": 1, "digest": ""} for n in names if n != drop}
+    return rel(tag, days_old, assets)
+
+
 def _patch_world(monkeypatch: pytest.MonkeyPatch, advisories: dict[str, list[Advisory]]) -> None:
-    monkeypatch.setattr(update, "list_releases", lambda repo: [rel("v9.0.0", 30), rel("v9.1.0", 2)])
+    monkeypatch.setattr(
+        update,
+        "list_releases",
+        lambda repo: [_full_release(repo, "v9.0.0", 30), _full_release(repo, "v9.1.0", 2)],
+    )
     monkeypatch.setattr(
         update, "tool_advisories", lambda name, version: advisories.get(f"{name}@{version}", [])
     )
@@ -156,6 +170,22 @@ def test_check_reports_updates_and_cooldown(monkeypatch: pytest.MonkeyPatch) -> 
     assert plan.rules_commit == "a" * 40
     text = update.format_plan(plan)
     assert "sift update --apply" in text
+
+
+def test_check_skips_release_missing_a_platform_asset(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_world(monkeypatch, {})
+    spec = TOOL_SPECS["opengrep"]
+    gone = spec.assets["windows-x64"].format(version="9.0.0")
+    monkeypatch.setattr(
+        update,
+        "list_releases",
+        lambda repo: [_full_release(repo, "v9.0.0", 30, drop=gone if repo == spec.repo else None)],
+    )
+    lock = lock_with("opengrep", spec.repo, "8.0.0", "linux-x64", "t", b"x")
+    plan = update.check(lock, NOW)
+    row = next(r for r in plan.rows if r.component == "opengrep")
+    assert row.status == "skipped" and gone in row.note and "staying on 8.0.0" in row.note
+    assert "opengrep" not in plan.tool_updates
 
 
 def test_check_skips_release_with_advisory(monkeypatch: pytest.MonkeyPatch) -> None:

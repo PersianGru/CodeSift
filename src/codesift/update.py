@@ -37,6 +37,7 @@ from codesift.releases import (
     build_tool_lock,
     latest_commit,
     list_releases,
+    missing_assets,
     pick_release,
     tool_advisories,
     version_key,
@@ -96,6 +97,19 @@ def check(lock: Lock, now: datetime | None = None) -> Plan:
             note = f"{newest.tag} is {age}d old (cooldown {cooldown}d)"
         status = "current"
         if current is None or version_key(eligible.tag) > version_key(current.tag):
+            missing = missing_assets(spec, eligible)
+            if missing:
+                plan.rows.append(
+                    Row(
+                        name,
+                        cur_v,
+                        eligible.version,
+                        "skipped",
+                        f"{eligible.tag} lacks asset {', '.join(missing)}; staying on {cur_v}",
+                        eligible.html_url,
+                    )
+                )
+                continue
             try:
                 adv = tool_advisories(name, eligible.version)
             except NetworkError as exc:

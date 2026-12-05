@@ -107,6 +107,14 @@ def pick_release(
     return eligible, newest
 
 
+def missing_assets(spec: ToolSpec, release: Release) -> list[str]:
+    """Names of the platform assets (and checksums file) the release does not ship."""
+    names = [t.format(version=release.version) for t in spec.assets.values()]
+    if spec.checksums:
+        names.append(spec.checksums.format(version=release.version))
+    return [n for n in names if n not in release.assets]
+
+
 def build_tool_lock(spec: ToolSpec, release: Release) -> ToolLock:
     """Lock entry with sha256 from the official checksums file, cross-checked against GitHub's
     server-side asset digest when present. Any disagreement aborts."""
